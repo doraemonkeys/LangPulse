@@ -49,6 +49,7 @@ function createContext(overrides: Partial<RequestContext["runtime"]> = {}): Requ
       now: overrides.now ?? (() => new Date(TEST_NOW)),
       randomUUID: overrides.randomUUID ?? (() => "coverage-run"),
       runLeaseDurationSeconds: overrides.runLeaseDurationSeconds ?? 300,
+      fetch: overrides.fetch ?? ((input, init) => globalThis.fetch(input, init)),
     },
   };
 }

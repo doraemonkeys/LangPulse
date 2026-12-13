@@ -36,7 +36,7 @@ So one row in the dataset answers: *on date `D`, how many public repos classifie
 └──────────────┘                         └────────────────────┘
 ```
 
-A single Cloudflare Worker serves both the public API and the static frontend. The collector runs daily at `00:15 UTC` via GitHub Actions, queries GitHub Search in parallel under a shared rate limiter, and hands the entire result set to the Worker's internal ingest endpoint in one atomic batch.
+A single Cloudflare Worker serves both the public API and the static frontend, and its production Cron Trigger (`15 0,6 * * *` UTC) dispatches the collector GitHub Actions workflow (`workflow_dispatch`) whenever today's UTC snapshot is not yet published. The collector queries GitHub Search in parallel under a shared rate limiter and hands the entire result set to the Worker's internal ingest endpoint in one atomic batch.
 
 
 ## Repository layout
@@ -47,7 +47,8 @@ collector/                  Go collector
   github/                   Search client with shared rate limiter
   ingest/                   internal ingest API client (batch upsert)
   quality/                  run orchestration, lease, query construction
-worker/                     Cloudflare Worker (src/index.ts is a pure router)
+worker/                     Cloudflare Worker (src/index.ts routes HTTP + scheduled cron)
+  src/collector-dispatch.ts Cloudflare Cron Trigger → GitHub workflow_dispatch scheduler
   src/routes/               public route handlers
   src/routes/internal/      run lifecycle: create, heartbeat, rows:batch, finalize
   src/quality-runs.ts       run lifecycle core (lease, upsert, publish)

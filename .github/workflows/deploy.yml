@@ -31,6 +31,11 @@ env:
   LANGPULSE_WRANGLER_TEMPLATE: worker/wrangler.toml
   LANGPULSE_WRANGLER_ENV: production
   LANGPULSE_SMOKE_WRANGLER_ENV: smoke
+  # One Cloudflare Cron Trigger fires at 00:15 UTC and retries idempotently at
+  # 06:15 UTC if the first attempt did not publish that UTC day's snapshot.
+  LANGPULSE_COLLECT_CRON_SCHEDULES: "15 0,6 * * *"
+  LANGPULSE_COLLECT_WORKFLOW_ID: collect-quality.yml
+  LANGPULSE_COLLECT_REF: main
   # cloudflare/wrangler-action@v3 still ships Node.js 20 (no v4 has been
   # published as of 2026-04). The runner will force Node 24 starting
   # 2026-06-02, but opting in now silences the deprecation warning and
@@ -64,11 +69,13 @@ jobs:
           test -n "${LANGPULSE_SMOKE_D1_DATABASE_ID}" || { echo "LANGPULSE_SMOKE_D1_DATABASE_ID repo variable is required"; exit 1; }
           test -n "${LANGPULSE_INGEST_AUTH_TOKEN}" || { echo "LANGPULSE_INGEST_AUTH_TOKEN secret is required"; exit 1; }
           test -n "${LANGPULSE_SMOKE_INTERNAL_AUTH_TOKEN}" || { echo "LANGPULSE_SMOKE_INTERNAL_AUTH_TOKEN secret is required"; exit 1; }
+          test -n "${LANGPULSE_GITHUB_DISPATCH_TOKEN}" || { echo "LANGPULSE_GITHUB_DISPATCH_TOKEN secret is required"; exit 1; }
           test -n "${CLOUDFLARE_API_TOKEN}" || { echo "CLOUDFLARE_API_TOKEN secret is required"; exit 1; }
           test -n "${CLOUDFLARE_ACCOUNT_ID}" || { echo "CLOUDFLARE_ACCOUNT_ID secret is required"; exit 1; }
         env:
           LANGPULSE_INGEST_AUTH_TOKEN: ${{ secrets.LANGPULSE_INGEST_AUTH_TOKEN }}
           LANGPULSE_SMOKE_INTERNAL_AUTH_TOKEN: ${{ secrets.LANGPULSE_SMOKE_INTERNAL_AUTH_TOKEN }}
+          LANGPULSE_GITHUB_DISPATCH_TOKEN: ${{ secrets.LANGPULSE_GITHUB_DISPATCH_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
@@ -155,6 +162,10 @@ jobs:
           LANGPULSE_WRANGLER_ENV: ${{ env.LANGPULSE_WRANGLER_ENV }}
           LANGPULSE_D1_DATABASE_NAME: ${{ env.LANGPULSE_D1_DATABASE }}
           LANGPULSE_D1_DATABASE_ID: ${{ env.LANGPULSE_D1_DATABASE_ID }}
+          LANGPULSE_CRON_SCHEDULES: ${{ env.LANGPULSE_COLLECT_CRON_SCHEDULES }}
+          LANGPULSE_GITHUB_REPOSITORY: ${{ github.repository }}
+          LANGPULSE_GITHUB_COLLECT_WORKFLOW_ID: ${{ env.LANGPULSE_COLLECT_WORKFLOW_ID }}
+          LANGPULSE_GITHUB_COLLECT_REF: ${{ env.LANGPULSE_COLLECT_REF }}
         run: node .github/scripts/render-wrangler-config.mjs
 
       - name: Render Smoke Wrangler Config
@@ -196,15 +207,19 @@ jobs:
       # Push the secret ourselves against the rendered env-scoped config so the
       # worker name and environment both resolve correctly. Runs after deploy so
       # first-time runs can create the Worker before a secret is attached.
-      - name: Upload Production Worker Secret
+      - name: Upload Production Worker Secrets
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           INTERNAL_API_TOKEN: ${{ secrets.LANGPULSE_INGEST_AUTH_TOKEN }}
+          GITHUB_WORKFLOW_DISPATCH_TOKEN: ${{ secrets.LANGPULSE_GITHUB_DISPATCH_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
           printf '%s' "$INTERNAL_API_TOKEN" | npx --yes wrangler@4 secret put INTERNAL_API_TOKEN \
+            --config "${{ github.workspace }}/worker/langpulse.production.wrangler.toml" \
+            --env "${{ env.LANGPULSE_WRANGLER_ENV }}"
+          printf '%s' "$GITHUB_WORKFLOW_DISPATCH_TOKEN" | npx --yes wrangler@4 secret put GITHUB_WORKFLOW_DISPATCH_TOKEN \
             --config "${{ github.workspace }}/worker/langpulse.production.wrangler.toml" \
             --env "${{ env.LANGPULSE_WRANGLER_ENV }}"
 

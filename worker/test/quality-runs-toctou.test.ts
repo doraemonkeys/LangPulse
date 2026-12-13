@@ -72,6 +72,7 @@ function makeContext(postSync: PostSyncState): RequestContext {
       now: () => new Date(TEST_NOW),
       randomUUID: () => "toctou-run",
       runLeaseDurationSeconds: 300,
+      fetch: (input, init) => globalThis.fetch(input, init),
     },
   } satisfies RequestContext;
 }

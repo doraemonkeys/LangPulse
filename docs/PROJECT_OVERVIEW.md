@@ -22,7 +22,8 @@ Core rule set:
 3. it writes the full result set to the Worker's internal ingest endpoint in one atomic batch
 4. `worker/` stores runs, rows, publications, and the deployed frontend assets
 5. `web/` is built into static assets and reads published data from same-origin Worker public endpoints
-6. GitHub Actions validates, deploys, and runs the daily collection workflow
+6. The production Worker's Cloudflare Cron Trigger dispatches the daily GitHub Actions collector workflow (`workflow_dispatch`) when the current UTC day is not yet published or running
+7. GitHub Actions validates, deploys, and runs the collector workflow
 
 ## Top-Level Structure
 
@@ -64,7 +65,9 @@ go.work              Go workspace
 `worker/src/index.ts` is a pure router. It delegates to handlers under `routes/`, which call domain modules for core logic.
 
 - `worker/src/index.ts`
-  HTTP router for public and internal endpoints
+  HTTP router for public and internal endpoints plus `scheduled()` entrypoint
+- `worker/src/collector-dispatch.ts`
+  Cloudflare Cron Trigger handler that dispatches `collect-quality.yml` via GitHub `workflow_dispatch` when today's UTC snapshot is not yet published or running
 - `worker/src/quality-runs.ts`
   Run lifecycle core: create, heartbeat, row-batch upsert, finalize, publication
 - `worker/src/public-quality.ts`

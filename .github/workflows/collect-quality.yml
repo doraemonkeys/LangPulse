@@ -1,8 +1,10 @@
 name: Collect Quality Snapshot
 
+# Daily scheduling is owned by the production Cloudflare Worker Cron Trigger
+# (worker/src/collector-dispatch.ts). Omitting `on.schedule` keeps GitHub's
+# 60-day public-repo inactivity policy from auto-disabling this workflow and
+# avoids GitHub Actions' multi-hour scheduled-cron queue delays.
 on:
-  schedule:
-    - cron: "15 0 * * *"
   workflow_dispatch:
 
 permissions:

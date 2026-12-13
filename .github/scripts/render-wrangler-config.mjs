@@ -36,6 +36,16 @@ export function resolveRenderOptions(source) {
     // Only migration-applying callers need this; other callers (deploy, d1
     // execute, smoke tests) omit it so wrangler skips migration resolution.
     migrationsDir: source.LANGPULSE_MIGRATIONS_DIR?.trim() || undefined,
+    // Production deploys pass Cron Triggers and GitHub workflow dispatch target
+    // vars; smoke and diagnostic renders omit them so only production triggers
+    // daily collection.
+    cronSchedules: parseCronSchedules(source.LANGPULSE_CRON_SCHEDULES),
+    githubRepository: optionalEnv("LANGPULSE_GITHUB_REPOSITORY", source),
+    githubCollectWorkflowId: optionalEnv(
+      "LANGPULSE_GITHUB_COLLECT_WORKFLOW_ID",
+      source,
+    ),
+    githubCollectRef: optionalEnv("LANGPULSE_GITHUB_COLLECT_REF", source),
   };
 }
 
@@ -68,16 +78,54 @@ export function renderWranglerConfig(options) {
     );
   }
 
-  // INTERNAL_API_TOKEN is pushed as a Worker secret by the deploy workflow
-  // (explicit `wrangler secret put` step against this rendered config) so it
-  // never appears as a plaintext `[vars]` entry in the deployed configuration.
+  const cronSchedules = options.cronSchedules ?? [];
+  if (
+    cronSchedules.length > 0 &&
+    (!options.githubRepository || !options.githubCollectWorkflowId)
+  ) {
+    throw new Error(
+      "LANGPULSE_GITHUB_REPOSITORY and LANGPULSE_GITHUB_COLLECT_WORKFLOW_ID are required when cron schedules are configured",
+    );
+  }
+
+  const varsBlock = [
+    `[env.${options.environmentName}.vars]`,
+    `RUN_LEASE_DURATION_SECONDS = ${quoteTomlString(options.runLeaseDurationSeconds)}`,
+  ];
+  if (options.githubRepository) {
+    varsBlock.push(
+      `GITHUB_REPOSITORY = ${quoteTomlString(options.githubRepository)}`,
+    );
+  }
+  if (options.githubCollectWorkflowId) {
+    varsBlock.push(
+      `GITHUB_COLLECT_WORKFLOW_ID = ${quoteTomlString(options.githubCollectWorkflowId)}`,
+    );
+  }
+  if (options.githubCollectRef) {
+    varsBlock.push(
+      `GITHUB_COLLECT_REF = ${quoteTomlString(options.githubCollectRef)}`,
+    );
+  }
+
+  const triggersBlock =
+    cronSchedules.length > 0
+      ? [
+          "",
+          `[env.${options.environmentName}.triggers]`,
+          `crons = [${cronSchedules.map(quoteTomlString).join(", ")}]`,
+        ]
+      : [];
+
+  // INTERNAL_API_TOKEN and GITHUB_WORKFLOW_DISPATCH_TOKEN are pushed as Worker
+  // secrets by the deploy workflow (explicit `wrangler secret put` steps
+  // against this rendered config) so secrets never appear as plaintext `[vars]`.
   return [
     template,
     "",
     `# CI appends deploy-time bindings so each environment resolves the worker`,
     `# lease duration and D1 database from the same configuration.`,
-    `[env.${options.environmentName}.vars]`,
-    `RUN_LEASE_DURATION_SECONDS = ${quoteTomlString(options.runLeaseDurationSeconds)}`,
+    ...varsBlock,
     "",
     ...d1DatabaseBlock,
     "",
@@ -85,6 +133,7 @@ export function renderWranglerConfig(options) {
     `name = ${quoteTomlString(HEALTH_RATE_LIMITER_NAME)}`,
     `namespace_id = ${quoteTomlString(HEALTH_RATE_LIMITER_NAMESPACE_ID)}`,
     `simple = { limit = ${HEALTH_RATE_LIMITER_LIMIT}, period = ${HEALTH_RATE_LIMITER_PERIOD_SECONDS} }`,
+    ...triggersBlock,
     "",
   ].join("\n");
 }
@@ -94,6 +143,23 @@ export function writeRenderedWranglerConfig(options) {
   mkdirSync(path.dirname(options.outputPath), { recursive: true });
   writeFileSync(options.outputPath, renderedConfig, "utf8");
   return options.outputPath;
+}
+
+function optionalEnv(name, source) {
+  const value = source[name]?.trim();
+  return value ? value : undefined;
+}
+
+function parseCronSchedules(raw) {
+  if (!raw?.trim()) {
+    return [];
+  }
+  // Semicolon-delimited because standard 5-field cron expressions use commas
+  // within a single field (for example "15 0,6 * * *").
+  return raw
+    .split(";")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
 }
 
 function requiredEnv(name, source) {

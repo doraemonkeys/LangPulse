@@ -6,7 +6,13 @@ export interface WorkerEnv {
   INTERNAL_API_TOKEN: string;
   RUN_LEASE_DURATION_SECONDS?: string;
   HEALTH_RATE_LIMITER: RateLimit;
+  GITHUB_WORKFLOW_DISPATCH_TOKEN?: string;
+  GITHUB_REPOSITORY?: string;
+  GITHUB_COLLECT_WORKFLOW_ID?: string;
+  GITHUB_COLLECT_REF?: string;
 }
+
+export type HttpFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface LanguageRegistryEntry {
   id: string;
@@ -86,6 +92,7 @@ export interface RuntimeDependencies {
   randomUUID: () => string;
   registry: MetricsRegistry;
   runLeaseDurationSeconds: number;
+  fetch: HttpFetch;
 }
 
 export interface RequestContext {

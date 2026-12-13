@@ -46,7 +46,7 @@ async function readPreviousObservedDate(
   return row?.observed_date ?? null;
 }
 
-async function readPublicationExists(
+export async function readPublicationExists(
   context: RequestContext,
   observedDate: string,
 ): Promise<boolean> {

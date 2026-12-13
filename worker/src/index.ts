@@ -1,3 +1,4 @@
+import { dispatchCollectorIfNeeded } from "./collector-dispatch";
 import { metricsRegistry } from "./config-registry";
 import { DEFAULT_RUN_LEASE_DURATION_SECONDS, NO_STORE_CACHE_CONTROL } from "./constants";
 import { errorResponse, HttpError, jsonResponse } from "./http";
@@ -197,6 +198,8 @@ export function createWorker(
     randomUUID: overrides.randomUUID ?? (() => crypto.randomUUID()),
     registry: overrides.registry ?? metricsRegistry,
     runLeaseDurationSeconds: overrides.runLeaseDurationSeconds ?? DEFAULT_RUN_LEASE_DURATION_SECONDS,
+    // Arrow wrapper preserves the global fetch binding in Cloudflare Workers.
+    fetch: overrides.fetch ?? ((input, init) => globalThis.fetch(input, init)),
   };
 
   return {
@@ -214,6 +217,11 @@ export function createWorker(
           new HttpError(500, "internal_error", "The worker could not process the request."),
         );
       }
+    },
+    async scheduled(_controller, env): Promise<void> {
+      const context = buildRequestContext(env, runtime);
+      const result = await dispatchCollectorIfNeeded(context);
+      console.info("collector_cron", result);
     },
   };
 }

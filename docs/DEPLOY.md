@@ -6,13 +6,14 @@
 
 当前仓库的生产托管模型是：
 
-- Cloudflare Worker 同时承载前端静态资源和公开 API
-- GitHub Actions 负责校验、部署、迁移和每日采集
+- Cloudflare Worker 同时承载前端静态资源、公开 API，以及每日采集的 Cron Trigger 调度
+- GitHub Actions 负责校验、部署、迁移，并响应 Worker 或手动发起的 `workflow_dispatch` 执行每日采集
 - Cloudflare D1 保存运行记录、行数据和公开发布结果
 
 相关约束可参考：
 
 - `docs/clarifications/hosting-and-config-contract.md`
+- `docs/clarifications/collector-scheduling-contract.md`
 - `.github/workflows/deploy.yml`
 - `.github/workflows/collect-quality.yml`
 
@@ -105,6 +106,7 @@ npx wrangler d1 create langpulse-smoke
 | --- | --- | --- |
 | `LANGPULSE_INGEST_AUTH_TOKEN` | production 内部 ingest 鉴权 | 部署前必须 |
 | `LANGPULSE_SMOKE_INTERNAL_AUTH_TOKEN` | smoke 内部 ingest 鉴权 | 部署前必须 |
+| `LANGPULSE_GITHUB_DISPATCH_TOKEN` | production Worker Cron 调 GitHub `workflow_dispatch` 触发采集 | 部署前必须 |
 | `CLOUDFLARE_API_TOKEN` | GitHub Actions 调用 Cloudflare API | 部署前必须 |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare 账号 ID | 部署前必须 |
 | `LANGPULSE_GITHUB_API_TOKEN` | collector 调用 GitHub Search API | 首次采集前必须 |
@@ -112,6 +114,7 @@ npx wrangler d1 create langpulse-smoke
 建议：
 
 - `LANGPULSE_INGEST_AUTH_TOKEN` 与 `LANGPULSE_SMOKE_INTERNAL_AUTH_TOKEN` 使用不同值
+- `LANGPULSE_GITHUB_DISPATCH_TOKEN` 使用仅授予本仓库 `Actions: Read and write` 权限的 Fine-grained PAT（与采集搜索 token 隔离）
 - `LANGPULSE_GITHUB_API_TOKEN` 使用能稳定访问 GitHub Search API 的 token
 
 ## 首次上线顺序
@@ -164,11 +167,11 @@ make ci
 3. 确认 `LANGPULSE_GITHUB_API_TOKEN` 已配置
 4. 手动触发 GitHub Actions 中的 `Collect Quality Snapshot`
 
-当前工作流计划任务是：
+当前生产 Worker 的 Cloudflare Cron Trigger 计划是：
 
-- 每天 `00:15 UTC`
+- `15 0,6 * * *`（每天 `00:15 UTC` 触发，并在 `06:15 UTC` 做幂等补触发；若当天已发布或有未过期运行中的采集任务则自动跳过）
 
-按北京时间计算，是每天 `08:15`。
+按北京时间计算，对应每天 `08:15` 与 `14:15`。
 
 ## 上线后验证
 
@@ -222,8 +225,7 @@ make ci
 
 `Collect Quality Snapshot` 当前触发条件是：
 
-- 定时任务：`15 0 * * *`
-- 手动 `workflow_dispatch`
+- 仅 `workflow_dispatch`（由 production Cloudflare Worker Cron Trigger 每日自动调用，也可随时手动触发；刻意不声明 GitHub `on.schedule` 以避免公开仓库 60 天无提交被自动禁用）
 
 ## 常见失败与处理
 
@@ -275,7 +277,7 @@ make ci
 
 1. 在 Cloudflare 创建 `production` 和 `smoke` 两个 D1 数据库
 2. 在 GitHub 填好四个部署必需 `Variables`
-3. 在 GitHub 填好四个部署必需 `Secrets`
+3. 在 GitHub 填好五个部署必需 `Secrets`（含 `LANGPULSE_GITHUB_DISPATCH_TOKEN`）
 4. 本地执行 `make ci`
 5. 推到 `main` 或手动触发 `Deploy`
 6. 取到 production Worker 根地址
